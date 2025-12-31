@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Niño vs Ladrones - 2 Mundos</title>
+<style>
+body{
+  margin:0;background:#111;display:flex;justify-content:center;align-items:center;height:100vh
+}
+canvas{border:4px solid white}
+</style>
+</head>
+<body>
+
+<canvas id="game" width="720" height="480"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// ================= CONFIG MUNDOS =================
+const WORLDS = [
+  { name:"Ciudad", bg:"#ccefff", enemySpeed:1.0 },
+  { name:"Bosque", bg:"#c6f6c6", enemySpeed:1.4 }
+];
+const LEVELS_PER_WORLD = 9;
+const totalLevels = 18;
+
+// ================= ESTADOS =================
+let gameState = "menu"; // menu | map | game | gameover
+
+// ================= JUGADOR =================
+const kid = { x:360, y:360, size:20, life:3 };
+
+// ================= VARIABLES =================
+let shots=[], enemies=[], boss=null, bossShots=[];
+let level = 1;
+let maxLevelUnlocked = 1;
+
+// ================= MAPA =================
+const levelButtons=[];
+for(let i=1;i<=LEVELS_PER_WORLD;i++){
+  levelButtons.push({
+    idx:i,
+    x:120+((i-1)%3)*200,
+    y:140+Math.floor((i-1)/3)*100,
+    size:50
+  });
+}
+
+// ================= CONTROLES =================
+canvas.addEventListener("click", e=>{
+  const r=canvas.getBoundingClientRect();
+  const mx=e.clientX-r.left, my=e.clientY-r.top;
+
+  if(gameState==="menu"){ gameState="map"; return; }
+
+  if(gameState==="map"){
+    const worldIndex = Math.floor((maxLevelUnlocked-1)/LEVELS_PER_WORLD);
+    const worldStart = worldIndex*LEVELS_PER_WORLD+1;
+    levelButtons.forEach(b=>{
+      const lvl = worldStart + (b.idx-1);
+      if(lvl<=maxLevelUnlocked &&
+         mx>b.x && mx<b.x+b.size &&
+         my>b.y && my<b.y+b.size){
+        startGame(lvl);
+      }
+    });
+  }
+
+  if(gameState==="game") shoot();
+  if(gameState==="gameover") gameState="map";
+});
+
+canvas.addEventListener("mousemove", e=>{
+  if(gameState!=="game") return;
+  const r=canvas.getBoundingClientRect();
+  kid.x=e.clientX-r.left-kid.size/2;
+  kid.y=e.clientY-r.top-kid.size/2;
+});
+
+// ================= FUNCIONES =================
+function currentWorld(){
+  return Math.floor((level-1)/LEVELS_PER_WORLD);
+}
+
+function startGame(lvl){
+  level=lvl; kid.life=3;
+  shots=[]; bossShots=[]; boss=null;
+  spawnEnemies();
+  if(level%3===0) spawnBoss();
+  gameState="game";
+}
+
+function spawnEnemies(){
+  enemies=[];
+  const w=WORLDS[currentWorld()];
+  for(let i=0;i<level%LEVELS_PER_WORLD+2;i++){
+    enemies.push({
+      x:Math.random()*600+60,
+      y:Math.random()*200+120,
+      size:24,
+      speed:(0.8+level*0.05)*w.enemySpeed
+    });
+  }
+}
+
+function spawnBoss(){
+  boss={
+    x:200,y:40,size:70,
+    life:22+level*3,maxLife:22+level*3,
+    dir:1,speed:2+level*0.2,cooldown:0
+  };
+}
+
+function shoot(){ shots.push({x:kid.x+10,y:kid.y}); }
+
+function hit(a,b){
+  return a.x<b.x+b.size && a.x+a.size>b.x &&
+         a.y<b.y+b.size && a.y+a.size>b.y;
+}
+
+// ================= LOOP =================
+setInterval(()=>{
+  // Fondo según mundo
+  const w=WORLDS[currentWorld()];
+  canvas.style.background=w.bg;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // MENU
+  if(gameState==="menu"){
+    ctx.fillStyle="black"; ctx.font="40px Arial";
+    ctx.fillText("NIÑO vs LADRONES",190,180);
+    ctx.font="20px Arial";
+    ctx.fillText("Click para continuar",260,230);
+    return;
+  }
+
+  // MAPA
+  if(gameState==="map"){
+    const worldIndex=Math.floor((maxLevelUnlocked-1)/LEVELS_PER_WORLD);
+    const worldStart=worldIndex*LEVELS_PER_WORLD+1;
+    ctx.fillStyle="black"; ctx.font="28px Arial";
+    ctx.fillText(`MUNDO ${worldIndex+1}: ${WORLDS[worldIndex].name}`,190,70);
+
+    levelButtons.forEach(b=>{
+      const lvl=worldStart+(b.idx-1);
+      ctx.fillStyle = (lvl<=maxLevelUnlocked)
+        ? (lvl%3===0?"#ff9999":"#99ccff")
+        : "#999";
+      ctx.fillRect(b.x,b.y,b.size,b.size);
+      ctx.fillStyle="black"; ctx.font="18px Arial";
+      ctx.fillText(lvl,b.x+14,b.y+30);
+      if(lvl%3===0) ctx.fillText("👑",b.x+12,b.y-5);
+    });
+    ctx.font="16px Arial";
+    ctx.fillText("Completa niveles para avanzar de mundo",190,420);
+    return;
+  }
+
+  // GAME OVER
+  if(gameState==="gameover"){
+    ctx.fillStyle="red"; ctx.font="40px Arial";
+    ctx.fillText("GAME OVER",250,220);
+    ctx.font="20px Arial";
+    ctx.fillText("Click para volver al mapa",230,260);
+    return;
+  }
+
+  // ENEMIGOS
+  enemies.forEach(e=>{
+    const dx=kid.x-e.x, dy=kid.y-e.y;
+    const d=Math.hypot(dx,dy)||1;
+    e.x+=dx/d*e.speed; e.y+=dy/d*e.speed;
+    if(hit(kid,e)) kid.life--;
+  });
+
+  // BALAS
+  shots.forEach(s=>s.y-=7);
+  shots=shots.filter(s=>s.y>0);
+  shots=shots.filter(s=>{
+    let used=false;
+    enemies=enemies.filter(e=>{
+      if(s.x>e.x&&s.x<e.x+e.size&&s.y>e.y&&s.y<e.y+e.size){
+        used=true; return false;
+      }
+      return true;
+    });
+    return !used;
+  });
+
+  // JEFE
+  if(boss){
+    boss.x+=boss.speed*boss.dir;
+    if(boss.x<0||boss.x+boss.size>canvas.width) boss.dir*=-1;
+    boss.cooldown++;
+    if(boss.cooldown>45){
+      bossShots.push({x:boss.x+boss.size/2,y:boss.y+boss.size});
+      boss.cooldown=0;
+    }
+    shots=shots.filter(s=>{
+      if(s.x>boss.x&&s.x<boss.x+boss.size&&s.y>boss.y&&s.y<boss.y+boss.size){
+        boss.life--; return false;
+      } return true;
+    });
+    if(boss.life<=0) boss=null;
+  }
+
+  // BALAS JEFE
+  bossShots.forEach(b=>b.y+=4);
+  bossShots=bossShots.filter(b=>{
+    if(hit(kid,{x:b.x,y:b.y,size:6})){ kid.life--; return false; }
+    return b.y<canvas.height;
+  });
+
+  // DIBUJO
+  ctx.fillStyle="#1e90ff";
+  ctx.fillRect(kid.x,kid.y,kid.size,kid.size);
+
+  ctx.fillStyle="yellow";
+  shots.forEach(s=>{ctx.beginPath();ctx.arc(s.x,s.y,5,0,Math.PI*2);ctx.fill();});
+
+  ctx.fillStyle="#333";
+  enemies.forEach(e=>ctx.fillRect(e.x,e.y,e.size,e.size));
+
+  if(boss){
+    ctx.fillStyle="darkred";
+    ctx.fillRect(boss.x,boss.y,boss.size,boss.size);
+    ctx.fillStyle="black"; ctx.fillRect(160,10,400,15);
+    ctx.fillStyle="red";
+    ctx.fillRect(160,10,400*(boss.life/boss.maxLife),15);
+  }
+
+  ctx.fillStyle="orange";
+  bossShots.forEach(b=>{ctx.beginPath();ctx.arc(b.x,b.y,6,0,Math.PI*2);ctx.fill();});
+
+  // GANAR NIVEL
+  if(enemies.length===0 && !boss){
+    if(level===maxLevelUnlocked && maxLevelUnlocked<totalLevels) maxLevelUnlocked++;
+    gameState="map";
+  }
+  if(kid.life<=0) gameState="gameover";
+
+},16);
+</script>
+</body>
+</html>
